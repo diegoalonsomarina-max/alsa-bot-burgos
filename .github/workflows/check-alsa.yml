@@ -1,12 +1,21 @@
+
 name: Comprobar billetes ALSA
 
 on:
   schedule:
-    # Cada 15 minutos (GitHub puede retrasar unos minutos las ejecuciones programadas)
     - cron: "*/15 * * * *"
-  workflow_dispatch:
 
-# Nunca dos comprobaciones a la vez
+  workflow_dispatch:
+    inputs:
+      accion:
+        description: "Qué quieres ejecutar"
+        required: true
+        type: choice
+        options:
+          - comprobar
+          - prueba-notificaciones
+        default: comprobar
+
 concurrency:
   group: alsa-check
   cancel-in-progress: false
@@ -18,6 +27,7 @@ jobs:
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 12
+
     steps:
       - name: Descargar el código
         uses: actions/checkout@v4
@@ -37,10 +47,9 @@ jobs:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('requirements.txt') }}
 
-      - name: Instalar Chromium (solo se usa si ALSA bloquea el modo HTTP)
+      - name: Instalar Chromium
         run: python -m playwright install --with-deps chromium
 
-      # Recuerda qué horarios ya se avisaron, para no repetir el aviso cada 15 min
       - name: Recuperar estado anterior
         uses: actions/cache/restore@v4
         with:
@@ -48,14 +57,19 @@ jobs:
           key: alsa-state-${{ github.run_id }}
           restore-keys: alsa-state-
 
-      - name: Comprobar disponibilidad
+      - name: Comprobar disponibilidad o probar correo
         env:
           GMAIL_USER: ${{ secrets.GMAIL_USER }}
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
           EMAIL_TO: ${{ secrets.EMAIL_TO }}
           CALLMEBOT_PHONE: ${{ secrets.CALLMEBOT_PHONE }}
           CALLMEBOT_APIKEY: ${{ secrets.CALLMEBOT_APIKEY }}
-        run: python -m bot.main
+        run: |
+          if [ "${{ inputs.accion }}" = "prueba-notificaciones" ]; then
+            python -m bot.main --test-notify
+          else
+            python -m bot.main
+          fi
 
       - name: Guardar estado
         if: always()
